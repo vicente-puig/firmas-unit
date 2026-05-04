@@ -799,30 +799,84 @@ ${html}
     }
   }
 
-  async function copySignature() {
-    const v = getValues();
-    const html = buildSignatureHTML(v);
+  // Converts the inline SVG logo to a base64 PNG for email
+  function logoToPNG() {
+    return new Promise((resolve) => {
+      const svgEl = document.querySelector('.sig-logo-cell svg');
+      const svgStr = new XMLSerializer().serializeToString(svgEl);
+      const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(svgBlob);
+      const img = new Image();
+      img.onload = () => {
+        const scale = 2;
+        const canvas = document.createElement('canvas');
+        canvas.width = 115 * scale;
+        canvas.height = 58 * scale;
+        const ctx = canvas.getContext('2d');
+        ctx.scale(scale, scale);
+        ctx.drawImage(img, 0, 0, 115, 58);
+        URL.revokeObjectURL(url);
+        resolve(canvas.toDataURL('image/png'));
+      };
+      img.src = url;
+    });
+  }
 
+  // Renders the name element (Reckless font) as a PNG via html2canvas
+  async function nameToPNG() {
+    const nameEl = document.getElementById('prev-name');
+    const canvas = await html2canvas(nameEl, {
+      scale: 3,
+      backgroundColor: '#ffffff',
+      useCORS: true,
+      logging: false,
+    });
+    return {
+      png: canvas.toDataURL('image/png'),
+      w: Math.round(canvas.width / 3),
+      h: Math.round(canvas.height / 3),
+    };
+  }
+
+  // Builds Gmail-safe HTML: name + logo as PNG, rest as Arial
+  async function buildGmailHTML(v) {
+    const [logoPng, nameData] = await Promise.all([logoToPNG(), nameToPNG()]);
+
+    const metaParts = [v.role, v.country].filter(Boolean);
+    const metaRow = metaParts.length
+      ? `<span style="display:block;font-size:12px;line-height:1.8;color:#101725;font-family:Arial,Helvetica,sans-serif;">${metaParts.join(' — ')}</span>`
+      : '';
+
+    const emailRow = (v.email
+      ? `<a href="mailto:${v.email}" style="display:block;color:#101725;text-decoration:none;font-size:12px;font-family:Arial,Helvetica,sans-serif;">${v.email}</a>`
+      : '')
+      + `<a href="https://unit.la" style="display:block;color:#101725;text-decoration:none;font-size:12px;font-family:Arial,Helvetica,sans-serif;">unit.la</a>`;
+
+    return `<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
+  <tr>
+    <td style="vertical-align:middle;padding-right:28px;border-right:1px solid #9E9BB9;">
+      <img src="${nameData.png}" width="${nameData.w}" height="${nameData.h}" alt="${v.name}" style="display:block;border:0;margin-bottom:8px;">
+      ${metaRow}${emailRow}
+    </td>
+    <td style="vertical-align:middle;padding-left:28px;">
+      <img src="${logoPng}" width="115" height="58" alt="Unit Public Design" style="display:block;border:0;">
+    </td>
+  </tr>
+</table>`;
+  }
+
+  async function copySignature() {
+    showFeedback('Generando firma…');
     try {
+      const v = getValues();
+      const html = await buildGmailHTML(v);
       const blob = new Blob([html], { type: 'text/html' });
       const item = new ClipboardItem({ 'text/html': blob });
       await navigator.clipboard.write([item]);
-      showFeedback('Firma copiada');
-    } catch {
-      // fallback
-      copySignatureHTML();
-    }
-  }
-
-  async function copySignatureHTML() {
-    const v = getValues();
-    const html = buildSignatureHTML(v);
-
-    try {
-      await navigator.clipboard.writeText(html);
-      showFeedback('HTML copiado');
-    } catch {
-      showFeedback('No se pudo copiar. Intenta en un navegador.');
+      showFeedback('¡Firma copiada!');
+    } catch (e) {
+      showFeedback('Error al copiar');
+      console.error(e);
     }
   }
 
